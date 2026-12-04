@@ -109,7 +109,7 @@ html.obs,html.obs body{background:transparent!important}
 </style>
 </head>
 <body>
-<div id="lock" class="hide"><div class="lockc"><h1>🔊 Botonera</h1><div class="lbl" style="font-size:16px">Los sonidos que tocas aquí salen en la transmisión (OBS → YouTube). Entra con la misma cuenta de Google de la mesa del tablero.</div><button id="login">Entrar con Google</button><div class="msgw" id="lgm"></div></div></div>
+<div id="lock" class="hide"><div class="lockc"><h1>🔊 Botonera</h1><div class="lbl" style="font-size:16px">Este link no trae la clave de la botonera. Usa el link completo, el que termina en <b>#</b> y una clave larga.</div><div class="msgw" id="lgm"></div></div></div>
 
 <div id="app" class="hide">
  <div class="top">
@@ -123,7 +123,7 @@ html.obs,html.obs body{background:transparent!important}
  </div>
  <div id="banner" class="hide"></div>
  <div id="grid"></div>
- <div class="foot hide" id="foot"><span>Link para OBS (fuente de navegador):</span><code id="obsurl"></code><button id="cpobs">Copiar</button><span class="sp"></span><button id="logout">Cerrar sesión</button></div>
+ <div class="foot hide" id="foot"><span>Link para OBS (fuente de navegador):</span><code id="obsurl"></code><button id="cpobs">Copiar</button><span class="sp"></span><span>Este link funciona sin contraseña: no lo compartas.</span></div>
 </div>
 
 <div id="obsp"><h2>🔊 Reproductor de la botonera</h2><ul id="obsst"></ul><button id="obsact" class="big pri">Activar sonido en este navegador</button><p class="lbl">Esta es la vista de prueba. En OBS usa el link que termina en <b>#obs</b> (sin “-prueba”): no muestra nada en pantalla, solo suena.</p></div>
@@ -132,7 +132,6 @@ html.obs,html.obs body{background:transparent!important}
 <div id="toast" class="hide"></div>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <!-- Codificador MP3 (lamejs 1.2.1, licencia LGPL-3.0): convierte el recorte a MP3 dentro del iPad -->
 <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
@@ -144,7 +143,6 @@ window.FIREBASE_CONFIG={
   projectId:"tablero-basquet-dc6b1",
   appId:"1:623015444871:web:a34e03152e3c9406fc5322"
 };
-const MESA_UID='plcvJOVB4IUXQ0TLJPaVpm7vxmc2';
 (function(){
 const MAXS=20, SLOTS=12, PAGES=3, KBPS=128;
 const COLS=[['Rojo','#d7263d'],['Naranja','#f46036'],['Amarillo','#f2c14e'],['Verde','#2e9e5b'],['Turquesa','#1b998b'],['Celeste','#3a86ff'],['Azul','#2b4acb'],['Morado','#7b2cbf'],['Rosado','#e0569a'],['Café','#8d5a3b'],['Gris','#5c636e'],['Negro','#22252a']];
@@ -157,12 +155,14 @@ const idOk=s=>typeof s==='string'&&/^[a-z0-9]{6,40}$/.test(s);
 const newId=()=>{const a=new Uint32Array(3);crypto.getRandomValues(a);return Date.now().toString(36)+[...a].map(x=>x.toString(36)).join('')};
 const fmtT=t=>{t=Math.max(0,t);const m=Math.floor(t/60),s=t-m*60;return m+':'+(s<10?'0':'')+s.toFixed(1)};
 const fmtD=t=>(Math.round(t*10)/10).toLocaleString('es-CL',{minimumFractionDigits:1,maximumFractionDigits:1})+' s';
-const MODE=/^#obs-prueba/.test(location.hash)?'obsp':/^#obs/.test(location.hash)?'obs':'ctl';
+const HM=location.hash.match(/^#(obs-prueba-|obs-)?([A-Za-z0-9]{16,40})$/);
+const KEY=HM?HM[2]:'';
+const MODE=!KEY?'nokey':HM[1]==='obs-prueba-'?'obsp':HM[1]==='obs-'?'obs':'ctl';
 
 /* ---------- Firebase ---------- */
 let fs=null,auth=null;
-try{firebase.initializeApp(window.FIREBASE_CONFIG);fs=firebase.firestore();auth=firebase.auth()}catch(e){fs=null}
-const D_CFG='botonera/config',D_GO='botonera/disparo',C_AUD='botonera_audios';
+try{firebase.initializeApp(window.FIREBASE_CONFIG);fs=firebase.firestore()}catch(e){fs=null}
+const BASE='botonera_k/'+KEY,D_CFG=BASE+'/datos/config',D_GO=BASE+'/datos/disparo',C_AUD=BASE+'/audios';
 
 /* ---------- motor de audio (igual en iPad y en OBS) ---------- */
 let ac=null;
@@ -219,29 +219,20 @@ const filled=p=>{let n=0;for(let k=0;k<SLOTS;k++)if(slot(p*SLOTS+k))n++;return n
 function visPages(){const v=[0];for(let p=1;p<PAGES;p++){if(filled(p)>0||(v.includes(p-1)&&filled(p-1)===SLOTS))v.push(p)}return v}
 function toast(t,ms){const el=$('toast');el.textContent=t;el.classList.remove('hide');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.add('hide'),ms||2600)}
 
-/* --- entrar --- */
+/* --- sin contraseña: el link trae la clave --- */
 function showLock(m){$('lock').classList.remove('hide');$('app').classList.add('hide');$('lgm').textContent=m||''}
-$('login').onclick=()=>{ctx();if(!auth){$('lgm').textContent='Falta configurar Firebase en el archivo.';return}$('lgm').textContent='Abriendo Google…';
- const pv=new firebase.auth.GoogleAuthProvider();
- auth.signInWithPopup(pv).catch(e=>{const c=e&&e.code||'';
-  if(/popup-blocked|operation-not-supported|web-storage-unsupported/.test(c))return auth.signInWithRedirect(pv);
-  if(/popup-closed|cancelled-popup/.test(c)){$('lgm').textContent='Se cerró la ventana de Google. Toca de nuevo.';return}
-  if(/unauthorized-domain/.test(c)){$('lgm').textContent='Falta agregar este sitio en Firebase → Authentication → Dominios autorizados (ver guía).';return}
-  $('lgm').textContent='✗ No se pudo entrar ('+c+'). Intenta de nuevo.'})};
-$('logout').onclick=()=>{auth.signOut().then(()=>location.reload())};
+if(MODE==='nokey'){if(/^#obs/.test(location.hash))document.documentElement.classList.add('obs');else showLock('');return}
 if(!fs)showLock('Falta configurar Firebase en el archivo (ver guía).');
-else auth.onAuthStateChanged(u=>{user=u;if(!u){showLock('');return}
- if(u.uid!==MESA_UID){showLock('Esa cuenta ('+(u.email||'sin correo')+') no tiene permiso. Entra con la cuenta de la mesa.');auth.signOut();return}
- $('lock').classList.add('hide');$('app').classList.remove('hide');start()});
+else{$('lock').classList.add('hide');$('app').classList.remove('hide');setTimeout(start,0)}
 
 let started=false;
 function start(){if(started)return;started=true;drawTop();drawGrid();wake();
- $('obsurl').textContent=location.origin+location.pathname+'#obs';
+ $('obsurl').textContent=location.origin+location.pathname+'#obs-'+KEY;
  fs.doc(D_CFG).onSnapshot({includeMetadataChanges:true},d=>{const b=(d.exists&&d.data().b)||{};const o={};
   Object.keys(b).forEach(k=>{const i=+k,s=b[k];if(i>=0&&i<SLOTS*PAGES&&s&&idOk(s.id))o[i]={id:s.id,n:String(s.n||'').slice(0,40),c:hexOk(s.c)?s.c:'#5c636e',d:+s.d||0}});
   CFG=o;online=!d.metadata.fromCache;const vp=visPages();if(!vp.includes(page))page=vp[vp.length-1];
   Object.values(CFG).forEach(s=>{if(!bufs[s.id]&&!loading[s.id]&&!bad[s.id])loadAudio(s.id).catch(()=>{})});
-  drawTop();drawGrid()},e=>{online=false;drawTop();toast('No se pudo leer la botonera: '+(e.code||'error'))})}
+  drawTop();drawGrid()},e=>{online=false;drawTop();toast(e&&e.code==='permission-denied'?'✗ La clave de este link no es válida':'No se pudo leer la botonera: '+(e.code||'error'),8000)})}
 let online=navigator.onLine;
 window.addEventListener('online',()=>{drawTop()});window.addEventListener('offline',()=>{online=false;drawTop()});
 
