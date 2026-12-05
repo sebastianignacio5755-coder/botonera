@@ -98,6 +98,12 @@ input[type=text]{background:var(--panel2);border:1px solid var(--line2);border-r
 .emsg.w{color:var(--bad)}.emsg.ok{color:var(--ok)}
 .busy{opacity:.55;pointer-events:none}
 
+.edm .pad{touch-action:none;-webkit-touch-callout:none;cursor:grab}
+.pad.src{opacity:.3}
+.pad.drop{box-shadow:0 0 0 5px var(--sel),0 0 24px rgba(127,176,255,.6)!important}
+.tab.drop{box-shadow:0 0 0 4px var(--sel)}
+#ghost{position:fixed;z-index:70;pointer-events:none;margin:0;transform:scale(1.06);opacity:.92;box-shadow:0 14px 34px rgba(0,0,0,.55)!important}
+
 #toast{position:fixed;left:50%;bottom:calc(var(--safe-b) + 18px);transform:translateX(-50%);background:#f3eee7;color:#14110e;font-weight:700;border-radius:12px;padding:10px 16px;z-index:60;max-width:90vw;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.4)}
 
 /* ---------- reproductor OBS ---------- */
@@ -213,6 +219,7 @@ if(MODE==='obs'||MODE==='obsp'){
    CONTROL EN EL iPad
    ================================================================= */
 let CFG={},page=0,edit=false,moving=null,ED=null,vis=null,user=null;
+let dg=null,noClick=false;
 let listen=true;try{listen=localStorage.getItem('botonera_escuchar')!=='0'}catch(e){}
 const slot=i=>{const s=CFG[i];return s&&idOk(s.id)?s:null};
 const filled=p=>{let n=0;for(let k=0;k<SLOTS;k++)if(slot(p*SLOTS+k))n++;return n};
@@ -249,7 +256,7 @@ function drawTop(){const vp=visPages();
  $('net').innerHTML=!navigator.onLine?'<span class="x">✗ Sin internet</span>':online?'<b>●</b> En línea':'<span class="x">Conectando…</span>';
  document.body.classList.toggle('edm',edit);
  const bn=$('banner');if(moving!==null){const s=slot(moving);bn.classList.remove('hide');bn.innerHTML=`<span>↔ Moviendo “${esc(s?s.n:'')}”: toca el lugar de destino (puedes cambiar de página). Si está ocupado, intercambian lugar.</span><span class="sp"></span><button id="mvx">Cancelar</button>`}
- else if(edit){bn.classList.remove('hide');bn.innerHTML='<span>Modo edición: toca un botón para cambiar su nombre, color o audio, o un espacio vacío para agregar un sonido. Los botones no suenan mientras editas.</span>'}
+ else if(edit){bn.classList.remove('hide');bn.innerHTML='<span>Modo edición: <b>toca</b> un botón para cambiar nombre, color o audio · <b>mantén y arrastra</b> un botón para cambiarlo de lugar (suéltalo sobre otro para intercambiarlos, o déjalo sobre “Página 2/3” para pasarlo de página) · toca un espacio vacío para agregar un sonido.</span>'}
  else bn.classList.add('hide')}
 $('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-pg]');if(!b)return;page=+b.dataset.pg;drawTop();drawGrid()});
 $('listen').onclick=()=>{listen=!listen;try{localStorage.setItem('botonera_escuchar',listen?'1':'0')}catch(e){}if(!listen&&cur)stopAudio();drawTop()};
@@ -261,10 +268,10 @@ $('cpobs').onclick=()=>{const t=$('obsurl').textContent;try{navigator.clipboard.
 function drawGrid(){let h='';for(let k=0;k<SLOTS;k++){const i=page*SLOTS+k,s=slot(i);
   if(!s){h+=`<button class="pad empty" data-i="${i}"><span class="pn">${edit?'+ Agregar sonido':''}</span></button>`;continue}
   const pl=vis&&vis.i===i,c=s.c;
-  h+=`<button class="pad ${pl?'play':''} ${bufs[s.id]?'':bad[s.id]?'err':'ld'} ${moving===i?'from':''}" data-i="${i}" style="--c:${c};--tx:${txOn(c)}"><span class="pk num">${k+1}</span><span class="pn">${esc(s.n||'Sonido')}</span><span class="pd num">${fmtD(s.d)}</span>${pl?'<span class="bar" id="pbar"></span>':''}</button>`}
+  h+=`<button class="pad ${pl?'play':''} ${bufs[s.id]?'':bad[s.id]?'err':'ld'} ${moving===i?'from':''} ${dg&&dg.on&&dg.from===i?'src':''}" data-i="${i}" style="--c:${c};--tx:${txOn(c)}"><span class="pk num">${k+1}</span><span class="pn">${esc(s.n||'Sonido')}</span><span class="pd num">${fmtD(s.d)}</span>${pl?'<span class="bar" id="pbar"></span>':''}</button>`}
  $('grid').innerHTML=h}
 $('grid').addEventListener('pointerdown',e=>{const b=e.target.closest('[data-i]');if(!b||edit||moving!==null)return;e.preventDefault();fire(+b.dataset.i)});
-$('grid').addEventListener('click',e=>{const b=e.target.closest('[data-i]');if(!b)return;const i=+b.dataset.i;
+$('grid').addEventListener('click',e=>{if(noClick){noClick=false;return}const b=e.target.closest('[data-i]');if(!b)return;const i=+b.dataset.i;
  if(moving!==null){doMove(moving,i);return}if(edit)openEd(i)});
 
 /* --- disparar: suena en OBS (y en el iPad si está activado) --- */
@@ -277,7 +284,27 @@ $('stop').onclick=()=>{fs.doc(D_GO).set({op:'stop',n:newId(),at:Date.now()}).cat
 function anim(){if(!vis)return;const p=(performance.now()-vis.t0)/1000/vis.d;if(p>=1){vis=null;drawGrid();return}const b=$('pbar');if(b)b.parentNode.style.setProperty('--p',1-p);requestAnimationFrame(anim)}
 
 /* --- mover de lugar --- */
-function doMove(a,b){moving=null;if(a!==b){const A=CFG[a],B=CFG[b];if(B)CFG[a]=B;else delete CFG[a];if(A)CFG[b]=A;saveCfg().then(()=>toast('✓ Lugar cambiado'))}drawTop();drawGrid()}
+function doMove(a,b){moving=null;if(a!==b){const A=CFG[a],B=CFG[b];if(B)CFG[a]=B;else delete CFG[a];if(A)CFG[b]=A;saveCfg().then(()=>toast('✓ Lugar cambiado'))}const vp=visPages();if(!vp.includes(page))page=vp[vp.length-1];drawTop();drawGrid()}
+/* --- arrastrar para ordenar (modo Editar) --- */
+$('grid').addEventListener('pointerdown',e=>{if(!edit||moving!==null||ED)return;const b=e.target.closest('.pad[data-i]');if(!b)return;const i=+b.dataset.i;if(!slot(i))return;const r=b.getBoundingClientRect();
+ dg={from:i,x0:e.clientX,y0:e.clientY,on:false,pid:e.pointerId,over:null,tab:null,tt:null,g:null,w:r.width,h:r.height,ox:e.clientX-r.left,oy:e.clientY-r.top}});
+function dgClear(){document.querySelectorAll('.pad.drop,.tab.drop').forEach(x=>x.classList.remove('drop'))}
+document.addEventListener('pointermove',e=>{if(!dg||e.pointerId!==dg.pid)return;
+ if(!dg.on){if(Math.hypot(e.clientX-dg.x0,e.clientY-dg.y0)<10)return;const src=document.querySelector('.pad[data-i="'+dg.from+'"]');if(!src){dg=null;return}
+  dg.on=true;try{$('grid').setPointerCapture(e.pointerId)}catch(x){}const g=src.cloneNode(true);g.id='ghost';g.style.width=dg.w+'px';g.style.height=dg.h+'px';document.body.appendChild(g);dg.g=g;src.classList.add('src')}
+ e.preventDefault();dg.g.style.left=(e.clientX-dg.ox)+'px';dg.g.style.top=(e.clientY-dg.oy)+'px';
+ const el=document.elementFromPoint(e.clientX,e.clientY),pd=el&&el.closest('.pad[data-i]'),tb=el&&el.closest('[data-pg]');dgClear();
+ dg.over=pd?+pd.dataset.i:null;if(pd&&dg.over!==dg.from)pd.classList.add('drop');
+ const pg=tb?+tb.dataset.pg:null;if(tb)tb.classList.add('drop');
+ if(pg!==dg.tab){dg.tab=pg;clearTimeout(dg.tt);if(pg!==null&&pg!==page)dg.tt=setTimeout(()=>{if(dg&&dg.tab===pg){page=pg;drawTop();drawGrid();const t=document.querySelector('[data-pg="'+pg+'"]');if(t)t.classList.add('drop')}},450)}},{passive:false});
+function dgEnd(cancel){const d=dg;dg=null;if(!d||!d.on)return;clearTimeout(d.tt);if(d.g)d.g.remove();dgClear();noClick=true;setTimeout(()=>{noClick=false},400);
+ if(cancel){drawGrid();return}
+ if(d.over!==null&&d.over!==d.from){doMove(d.from,d.over);return}
+ if(d.tab!==null&&d.over===null){const p=d.tab;if(Math.floor(d.from/SLOTS)===p){drawGrid();return}let to=-1;for(let k=0;k<SLOTS;k++)if(!slot(p*SLOTS+k)){to=p*SLOTS+k;break}
+  if(to<0){toast('Esa página está llena: suéltalo sobre un botón para intercambiarlos');drawGrid();return}page=p;doMove(d.from,to);return}
+ drawGrid()}
+document.addEventListener('pointerup',e=>{if(dg&&e.pointerId===dg.pid)dgEnd(false)});
+document.addEventListener('pointercancel',e=>{if(dg&&e.pointerId===dg.pid)dgEnd(true)});
 function cfgOut(){const o={};Object.keys(CFG).forEach(k=>{const s=CFG[k];if(s&&idOk(s.id))o[k]={id:s.id,n:s.n,c:s.c,d:Math.round(s.d*100)/100}});return o}
 function saveCfg(){return fs.doc(D_CFG).set({b:cfgOut(),at:Date.now()}).catch(e=>{toast('⚠ No se pudo guardar: '+(e.code||'error'));throw e})}
 
